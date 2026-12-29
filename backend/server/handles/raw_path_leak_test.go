@@ -35,5 +35,5 @@ func TestListAndGetDoNotLeakServerPaths(t *testing.T) {
 	r.ServeHTTP(wGet, getReq)
 	require.Equal(t, 200, parseRespCode(t, wGet))
 	assert.NotContains(t, wGet.Body.String(), absRoot, "get response must not leak the server filesystem root")
-	assert.Contains(t, wGet.Body.String(), fmt.Sprintf(`"path":"/note.txt"`), wGet.Body.String())
+	assert.Contains(t, wGet.Body.String(), `"path":"/note.txt"`, wGet.Body.String())
 }
