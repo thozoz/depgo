@@ -134,46 +134,78 @@ func handleFsSearch(ctx context.Context, user *model.User, req mcp.CallToolReque
 	page := intParam(req, "page", 1)
 	perPage := intParam(req, "per_page", 20)
 
-	parent, err := user.JoinPath(pathStr)
+	ctx, parent, err := buildFsContext(ctx, user, pathStr)
 	if err != nil {
 		return wrapError(err)
+	}
+	if err := checkAccess(user, parent); err != nil {
+		return toolError(err.Error())
 	}
 
 	searchReq := model.SearchReq{
 		Parent:   parent,
 		Keywords: keywords,
 		Scope:    scope,
-		PageReq:  model.PageReq{Page: page, PerPage: perPage},
+		PageReq:  model.PageReq{Page: 1, PerPage: 100},
 	}
 	if err := searchReq.Validate(); err != nil {
 		return toolErrorf("invalid search request: %s", err.Error())
 	}
 
-	nodes, total, err := search.Search(ctx, searchReq)
-	if err != nil {
-		return wrapError(err)
+	// Collect and filter every matching node, then paginate the filtered set.
+	// Backend totals and pages are unfiltered, so using them directly would
+	// leak the count and ordering of objects outside the caller's scope.
+	filtered := make([]model.SearchNode, 0)
+	for {
+		nodes, _, err := search.Search(ctx, searchReq)
+		if err != nil {
+			return wrapError(err)
+		}
+		if len(nodes) == 0 {
+			break
+		}
+		for _, node := range nodes {
+			// Contains, not prefix: "/public" must not admit "/public-secret".
+			if !utils.IsSubPath(user.BasePath, node.Parent) {
+				continue
+			}
+			meta, err := op.GetNearestMeta(node.Parent)
+			if err != nil && !errors.Is(errors.Cause(err), errs.MetaNotFound) {
+				continue
+			}
+			if !common.CanAccessWithRoles(user, meta, path.Join(node.Parent, node.Name), "") {
+				continue
+			}
+			filtered = append(filtered, node)
+		}
+		// A backend returning fewer results than requested has been exhausted.
+		if len(nodes) < searchReq.PerPage {
+			break
+		}
+		searchReq.Page++
 	}
 
-	// Filter by permission
-	filtered := make([]model.SearchNode, 0, len(nodes))
-	for _, node := range nodes {
-		// Contains, not prefix: "/public" must not admit "/public-secret".
-		if !utils.IsSubPath(user.BasePath, node.Parent) {
-			continue
-		}
-		meta, err := op.GetNearestMeta(node.Parent)
-		if err != nil && !errors.Is(errors.Cause(err), errs.MetaNotFound) {
-			continue
-		}
-		if !common.CanAccessWithRoles(user, meta, path.Join(node.Parent, node.Name), "") {
-			continue
-		}
-		filtered = append(filtered, node)
+	total := len(filtered)
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 {
+		perPage = 20
+	}
+	start := (page - 1) * perPage
+	if start > total {
+		start = total
+	}
+	end := start + perPage
+	if end > total {
+		end = total
 	}
 
 	return jsonResult(map[string]interface{}{
-		"content": filtered,
-		"total":   total,
+		"content":  filtered[start:end],
+		"total":    total,
+		"page":     page,
+		"per_page": perPage,
 	})
 }
 

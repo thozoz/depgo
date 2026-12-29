@@ -20,7 +20,10 @@ import (
 
 type ctxKey string
 
-const userKey ctxKey = "user"
+const (
+	userKey     ctxKey = "user"
+	rawTokenKey ctxKey = "raw-token"
+)
 
 // HTTPContextFunc extracts JWT/admin token from HTTP request and injects user into context.
 // Used as WithHTTPContextFunc callback for Streamable HTTP transport.
@@ -40,7 +43,19 @@ func HTTPContextFunc(ctx context.Context, r *http.Request) context.Context {
 		return ctx
 	}
 
+	ctx = context.WithValue(ctx, rawTokenKey, token)
 	return context.WithValue(ctx, userKey, user)
+}
+
+// callerToken returns the credential presented by the current MCP caller, if
+// any. It is used to authenticate outbound HTTP API calls as that caller
+// instead of escalating to the site admin token.
+func callerToken(ctx context.Context) (string, bool) {
+	token, ok := ctx.Value(rawTokenKey).(string)
+	if !ok || token == "" {
+		return "", false
+	}
+	return token, true
 }
 
 // authenticateToken resolves the credential to a user and, for a login token,

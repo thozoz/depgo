@@ -107,6 +107,9 @@ type SFTP struct {
 type MCP struct {
 	Enable bool `json:"enable" env:"ENABLE"`
 	Port   int  `json:"port" env:"PORT"`
+	// UploadRoot confines the fs_upload tool's local_path parameter to a
+	// single directory tree. When empty, local_path uploads are rejected.
+	UploadRoot string `json:"upload_root" env:"UPLOAD_ROOT"`
 }
 
 type Config struct {
