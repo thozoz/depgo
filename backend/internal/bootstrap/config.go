@@ -26,19 +26,24 @@ func InitConfig() {
 			flags.DataDir = filepath.Join(exPath, flags.DataDir)
 		}
 	}
+	// The data directory holds config.json (with the JWT secret), the database
+	// and trash/version state. Keep it private to the service account.
+	if err := os.MkdirAll(flags.DataDir, 0o700); err != nil {
+		log.Fatalf("create data dir error: %+v", err)
+	}
 	configPath := filepath.Join(flags.DataDir, "config.json")
 	log.Infof("reading config file: %s", configPath)
 	if !utils.Exists(configPath) {
 		log.Infof("config file not exists, creating default config file")
-		_, err := utils.CreateNestedFile(configPath)
-		if err != nil {
-			log.Fatalf("failed to create config file: %+v", err)
-		}
 		conf.Conf = conf.DefaultConfig()
 		LastLaunchedVersion = conf.Version
 		conf.Conf.LastLaunchedVersion = conf.Version
-		if !utils.WriteJsonToFile(configPath, conf.Conf) {
-			log.Fatalf("failed to create default config file")
+		confBody, err := utils.Json.MarshalIndent(conf.Conf, "", "  ")
+		if err != nil {
+			log.Fatalf("marshal config error: %+v", err)
+		}
+		if err := os.WriteFile(configPath, confBody, 0o600); err != nil {
+			log.Fatalf("failed to create default config file: %+v", err)
 		}
 	} else {
 		configBytes, err := os.ReadFile(configPath)
@@ -56,9 +61,13 @@ func InitConfig() {
 		if err != nil {
 			log.Fatalf("marshal config error: %+v", err)
 		}
-		err = os.WriteFile(configPath, confBody, 0o777)
-		if err != nil {
+		if err := os.WriteFile(configPath, confBody, 0o600); err != nil {
 			log.Fatalf("update config struct error: %+v", err)
+		}
+		// Tighten configurations created by older versions with a permissive
+		// mode (the file contains jwt_secret and database credentials).
+		if err := os.Chmod(configPath, 0o600); err != nil {
+			log.Fatalf("chmod config file error: %+v", err)
 		}
 	}
 	if conf.Conf.MaxConcurrency > 0 {
@@ -84,7 +93,7 @@ func InitConfig() {
 		}
 		conf.Conf.TempDir = absPath
 	}
-	err := os.MkdirAll(conf.Conf.TempDir, 0o777)
+	err := os.MkdirAll(conf.Conf.TempDir, 0o700)
 	if err != nil {
 		log.Fatalf("create temp dir error: %+v", err)
 	}

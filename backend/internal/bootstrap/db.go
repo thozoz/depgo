@@ -3,6 +3,7 @@ package bootstrap
 import (
 	"fmt"
 	stdlog "log"
+	"os"
 	"strings"
 	"time"
 
@@ -84,6 +85,11 @@ func InitDB() {
 	}
 	if err != nil {
 		log.Fatalf("failed to connect database:%s", err.Error())
+	}
+	if conf.Conf.Database.Type == "sqlite3" && conf.Conf.Database.DBFile != "" {
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			_ = os.Chmod(conf.Conf.Database.DBFile+suffix, 0o600)
+		}
 	}
 	db.Init(dB)
 }
