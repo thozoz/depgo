@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { FileItem } from '../types';
 import {
   formatBytes,
@@ -29,6 +29,7 @@ import {
   MoreVerticalIcon,
 } from './Icons';
 import { useTranslation } from '../utils/i18n';
+import { useMenuKeyboard } from '../utils/menuKeyboard';
 
 interface FileListProps {
   items: FileItem[];
@@ -80,6 +81,8 @@ export const FileList: React.FC<FileListProps> = ({
     bottom?: number;
     right: number;
   } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useMenuKeyboard(Boolean(openMenu), menuRef, () => setOpenMenu(null));
 
   const toggleMenu = (e: React.MouseEvent<HTMLButtonElement>, id: string) => {
     if (openMenu?.id === id) {
@@ -317,6 +320,7 @@ export const FileList: React.FC<FileListProps> = ({
                       onClick={(e) => toggleMenu(e, item.name)}
                       className="p-1.5 text-charcoal-600 hover:text-charcoal-900 rounded-lg hover:bg-charcoal-100 focus:outline-none focus:ring-2 focus:ring-accent/40"
                       aria-label={t('files.actions_menu', { name: item.name })}
+                      aria-haspopup="menu"
                       aria-expanded={openMenu?.id === item.name}
                     >
                       <MoreVerticalIcon className="w-4 h-4" />
@@ -330,6 +334,7 @@ export const FileList: React.FC<FileListProps> = ({
                           aria-hidden="true"
                         />
                         <div
+                          ref={menuRef}
                           role="menu"
                           aria-label={t('files.actions_menu', { name: item.name })}
                           style={{ right: openMenu.right, top: openMenu.top, bottom: openMenu.bottom }}

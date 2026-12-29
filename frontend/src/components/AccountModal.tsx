@@ -40,6 +40,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({ isOpen, user, onClos
   if (!isOpen || !user) return null;
 
   const run = async (body: { username?: string; password?: string; current_password?: string }) => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -70,7 +71,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({ isOpen, user, onClos
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title={t('account.title')} maxWidthClass="max-w-md">
+    <Modal isOpen={isOpen} onClose={onClose} title={t('account.title')} maxWidthClass="max-w-md" disableClose={busy}>
       <div className="space-y-6">
         <form onSubmit={saveUsername} className="space-y-3">
           <label htmlFor="account-username" className="block text-xs font-medium text-charcoal-700">
