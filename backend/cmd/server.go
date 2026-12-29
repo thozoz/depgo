@@ -104,26 +104,14 @@ the address is defined in config file`,
 				}
 			}()
 		}
+		var s3Srv *http.Server
 		if conf.Conf.S3.Port != -1 && conf.Conf.S3.Enable {
 			s3r := gin.New()
 			s3r.Use(middlewares.RedactingLogger(log.StandardLogger().Out), gin.RecoveryWithWriter(log.StandardLogger().Out))
 			server.InitS3(s3r)
 			s3Base := fmt.Sprintf("%s:%d", conf.Conf.Scheme.Address, conf.Conf.S3.Port)
 			utils.Log.Infof("start S3 server @ %s", s3Base)
-			go func() {
-				var err error
-				if conf.Conf.S3.SSL {
-					httpsSrv = newHTTPServer(s3Base, s3r)
-					err = httpsSrv.ListenAndServeTLS(conf.Conf.Scheme.CertFile, conf.Conf.Scheme.KeyFile)
-				}
-				if !conf.Conf.S3.SSL {
-					httpSrv = newHTTPServer(s3Base, s3r)
-					err = httpSrv.ListenAndServe()
-				}
-				if err != nil && !errors.Is(err, http.ErrServerClosed) {
-					utils.Log.Fatalf("failed to start s3 server: %s", err.Error())
-				}
-			}()
+			s3Srv = startS3Server(s3Base, s3r)
 		}
 		var ftpDriver *server.FtpMainDriver
 		var ftpServer *ftpserver.FtpServer
@@ -244,6 +232,15 @@ the address is defined in config file`,
 				}
 			}()
 		}
+		if s3Srv != nil {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				if err := s3Srv.Shutdown(ctx); err != nil {
+					utils.Log.Fatal("S3 server shutdown err: ", err)
+				}
+			}()
+		}
 		wg.Wait()
 		utils.Log.Println("Server exit")
 	},
@@ -270,6 +267,29 @@ func OutAlistInit() {
 		args []string
 	)
 	ServerCmd.Run(cmd, args)
+}
+
+// startS3Server creates and starts the S3 listener without touching the main
+// HTTP/HTTPS server variables. Sharing those variables from a goroutine raced
+// with their readers and could make shutdown stop the S3 server instead of the
+// main server.
+func startS3Server(s3Base string, handler http.Handler) *http.Server {
+	ssl := conf.Conf.S3.SSL
+	certFile := conf.Conf.Scheme.CertFile
+	keyFile := conf.Conf.Scheme.KeyFile
+	srv := newHTTPServer(s3Base, handler)
+	go func() {
+		var err error
+		if ssl {
+			err = srv.ListenAndServeTLS(certFile, keyFile)
+		} else {
+			err = srv.ListenAndServe()
+		}
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			utils.Log.Fatalf("failed to start s3 server: %s", err.Error())
+		}
+	}()
+	return srv
 }
 
 // newHTTPServer builds the HTTP server every listener uses, applying the
