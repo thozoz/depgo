@@ -134,8 +134,8 @@ func TestAccessLimitIsEnforcedUnderConcurrency(t *testing.T) {
 
 func TestShareProxyAccessLimitIsEnforcedUnderConcurrency(t *testing.T) {
 	r, _, adminToken, rootDir, _ := setupTestServer(t)
-	shareID, token := createLimitedShare(t, r, adminToken, rootDir, "proxy-limit.txt", "proxypass",
-		`{"path":"/proxy-limit.txt","name":"proxy limit","password":"proxypass","access_limit":2}`)
+	shareID, token := createLimitedShare(t, r, adminToken, rootDir, "proxy-limit.png", "proxypass",
+		`{"path":"/proxy-limit.png","name":"proxy limit","password":"proxypass","access_limit":2}`)
 
 	const concurrency = 8
 	start := make(chan struct{})

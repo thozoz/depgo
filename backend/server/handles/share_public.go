@@ -353,6 +353,17 @@ func ShareProxy(c *gin.Context) {
 		common.ErrorStrResp(c, "directory preview is not supported", 400)
 		return
 	}
+	// /sp streams the complete raw file. Only content the UI can actually
+	// preview may flow through it, otherwise allow_preview=true would hand out
+	// arbitrary downloads even when allow_download is false.
+	if !isSharePreviewableName(obj.GetName()) {
+		common.ErrorStrResp(c, "preview is not supported for this file type", 403)
+		return
+	}
+	if !previewableShareFile(obj.GetName()) {
+		common.ErrorStrResp(c, "preview is not supported for this file type", 403)
+		return
+	}
 	if shouldTrackShareContentAccess(c) {
 		if err := recordShareAccess(share); err != nil {
 			writeShareClaimError(c, err)

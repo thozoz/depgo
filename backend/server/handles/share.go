@@ -444,6 +444,36 @@ func buildPublicShareAssetURL(c *gin.Context, prefix, shareID, relPath, token st
 	return base
 }
 
+// previewableShareFile reports whether the public share UI can render this file
+// inline. It mirrors the frontend allowlist (raster images and PDF); /sp serves
+// complete file bytes, so restricting preview to these types keeps
+// allow_download=false meaningful for everything else.
+func previewableShareFile(name string) bool {
+	switch strings.ToLower(stdpath.Ext(name)) {
+	case ".jpg", ".jpeg", ".png", ".gif", ".webp", ".pdf":
+		return true
+	}
+	return false
+}
+
+// sharePreviewExtensions lists the content types the share preview UI can
+// render safely (raster images and PDF). Everything else must use the download
+// endpoint and therefore requires allow_download.
+var sharePreviewExtensions = map[string]bool{
+	"jpg":  true,
+	"jpeg": true,
+	"png":  true,
+	"gif":  true,
+	"webp": true,
+	"pdf":  true,
+}
+
+// isSharePreviewableName reports whether a shared file name is eligible for the
+// public share preview endpoint.
+func isSharePreviewableName(name string) bool {
+	return sharePreviewExtensions[utils.Ext(name)]
+}
+
 func buildPublicSharePreviewURL(c *gin.Context, obj model.Obj, targetPath, shareID, relPath, token string) string {
 	prefix := "/sd/"
 	storage, err := fs.GetStorage(targetPath, &fs.GetStoragesArgs{})
@@ -470,7 +500,7 @@ func toPublicShareObjResp(c *gin.Context, share *model.Share, obj model.Obj, tar
 	if !obj.IsDir() && share.AllowDownload {
 		resp.DownloadURL = buildPublicShareAssetURL(c, "/sd/", share.ShareID, relPath, token, false)
 	}
-	if !obj.IsDir() && share.AllowPreview {
+	if !obj.IsDir() && share.AllowPreview && previewableShareFile(obj.GetName()) {
 		resp.PreviewURL = buildPublicSharePreviewURL(c, obj, targetPath, share.ShareID, relPath, token)
 	}
 	return resp
