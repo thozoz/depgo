@@ -5,18 +5,22 @@ import (
 	"fmt"
 	"io"
 	"os"
+	stdpath "path"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/alist-org/alist/v3/internal/model"
 	"github.com/alist-org/alist/v3/pkg/utils/random"
-	cp "github.com/otiai10/copy"
 	"gorm.io/gorm"
 )
 
 // SnapshotFile archives the current content of an existing file into the versions directory
 // and records a FileVersion in the database.
 func (s *Service) SnapshotFile(ctx context.Context, tx *gorm.DB, rec *model.FileRecord, canonicalRel string) (*model.FileVersion, error) {
+	if err := s.CheckSymlink(canonicalRel); err != nil {
+		return nil, err
+	}
 	fi, err := s.osRoot.Stat(canonicalRel)
 	if err != nil {
 		if errorsIsNotExist(err) {
@@ -28,19 +32,16 @@ func (s *Service) SnapshotFile(ctx context.Context, tx *gorm.DB, rec *model.File
 		return nil, nil // Snapshot only regular files
 	}
 
-	diskPath, err := s.RelToDiskPath(canonicalRel)
-	if err != nil {
+	if _, err := s.RelToDiskPath(canonicalRel); err != nil {
 		return nil, err
 	}
 
 	versionID := "ver_" + random.String(24)
 	blobName := fmt.Sprintf("%d_%s_%s", s.storageID, rec.FileID, versionID)
 	blobPath := filepath.Join(s.versionPath, blobName)
+	blobRel := stdpath.Join("versions", blobName)
 
-	if err := cp.Copy(diskPath, blobPath, cp.Options{
-		Sync:          true,
-		PreserveTimes: true,
-	}); err != nil {
+	if err := copyBetweenRoots(s.osRoot, canonicalRel, s.stateRoot, blobRel, fi.ModTime()); err != nil {
 		return nil, fmt.Errorf("snapshot copy: %w", err)
 	}
 
@@ -98,9 +99,63 @@ func (s *Service) GetFileVersion(ctx context.Context, versionID string) (*model.
 	return &fv, nil
 }
 
-// OpenVersionBlob opens the stored file blob for a version.
+// versionBlobRel converts a stored absolute blob location into a path inside
+// the private state root, rejecting anything outside the versions directory.
+func (s *Service) versionBlobRel(blobLocation string) (string, error) {
+	abs, err := filepath.Abs(blobLocation)
+	if err != nil {
+		return "", err
+	}
+	rel, err := filepath.Rel(s.statePath, filepath.Clean(abs))
+	if err != nil || isEscapingRel(rel) {
+		return "", fmt.Errorf("%w: version blob [%s] escapes state root", ErrPathEscapesRoot, blobLocation)
+	}
+	rel = filepath.ToSlash(rel)
+	if !strings.HasPrefix(rel, "versions/") {
+		return "", fmt.Errorf("%w: version blob [%s] is not in versions directory", ErrPathEscapesRoot, blobLocation)
+	}
+	return rel, nil
+}
+
+// OpenVersionBlob opens the stored file blob for a version through the
+// anchored state root.
 func (s *Service) OpenVersionBlob(fv *model.FileVersion) (io.ReadCloser, error) {
-	return os.Open(fv.BlobLocation)
+	rel, err := s.versionBlobRel(fv.BlobLocation)
+	if err != nil {
+		return nil, err
+	}
+	return s.stateRoot.Open(rel)
+}
+
+func copyBetweenRoots(srcRoot *os.Root, srcRel string, dstRoot *os.Root, dstRel string, mtime time.Time) error {
+	src, err := srcRoot.Open(srcRel)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+
+	dst, err := dstRoot.OpenFile(dstRel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(dst, src); err != nil {
+		_ = dst.Close()
+		_ = dstRoot.Remove(dstRel)
+		return err
+	}
+	if err := dst.Sync(); err != nil {
+		_ = dst.Close()
+		_ = dstRoot.Remove(dstRel)
+		return err
+	}
+	if err := dst.Close(); err != nil {
+		_ = dstRoot.Remove(dstRel)
+		return err
+	}
+	if !mtime.IsZero() {
+		_ = dstRoot.Chtimes(dstRel, mtime, mtime)
+	}
+	return nil
 }
 
 // RestoreVersion restores an older version of a file, preserving the current live content
@@ -129,7 +184,14 @@ func (s *Service) RestoreVersion(ctx context.Context, fileID, versionID string, 
 		return nil, fmt.Errorf("version [%s] does not belong to file [%s]", versionID, fileID)
 	}
 
+	if err := s.CheckSymlink(rec.RelativePath); err != nil {
+		return nil, err
+	}
 	liveDiskPath, err := s.RelToDiskPath(rec.RelativePath)
+	if err != nil {
+		return nil, err
+	}
+	blobRel, err := s.versionBlobRel(fv.BlobLocation)
 	if err != nil {
 		return nil, err
 	}
@@ -139,20 +201,19 @@ func (s *Service) RestoreVersion(ctx context.Context, fileID, versionID string, 
 		return nil, fmt.Errorf("failed snapshotting current live content before version restore: %w", snapErr)
 	}
 
-	// 2. Stage-copy the version blob into live file location
+	// 2. Stage-copy the version blob into live file location through the
+	// anchored state root.
 	tempFileName := fmt.Sprintf("stg_ver_%s", random.String(12))
 	tempDiskPath := filepath.Join(s.stagingPath, tempFileName)
+	tempRel := stdpath.Join("staging", tempFileName)
 
-	if err := cp.Copy(fv.BlobLocation, tempDiskPath, cp.Options{
-		Sync:          true,
-		PreserveTimes: true,
-	}); err != nil {
+	if err := copyBetweenRoots(s.stateRoot, blobRel, s.stateRoot, tempRel, fv.ModTime); err != nil {
 		return nil, fmt.Errorf("copy version blob to staging: %w", err)
 	}
 
 	// 3. Atomic replace
 	if err := s.CrossRootRenameReplace(tempDiskPath, liveDiskPath); err != nil {
-		_ = os.Remove(tempDiskPath)
+		_ = s.stateRoot.Remove(tempRel)
 		return nil, fmt.Errorf("atomic swap version to live: %w", err)
 	}
 
