@@ -82,21 +82,36 @@ func redactRawQuery(rawQuery string) string {
 	}
 	values, err := url.ParseQuery(rawQuery)
 	if err != nil {
-		// Unparsable query: keep the parameter names only when they are
-		// trivially split-able, otherwise drop the whole thing.
+		// Unparsable query. Fall back to pair-by-pair handling, but decode the
+		// parameter name the same way handlers do before checking the redaction
+		// set: otherwise %61uth=SECRET is acted on as auth by c.Query while the
+		// logger echoes SECRET because "%61uth" is not in the map. Pairs whose
+		// name or value cannot be decoded safely are dropped rather than echoed.
 		parts := strings.Split(rawQuery, "&")
 		out := make([]string, 0, len(parts))
 		for _, part := range parts {
-			name, _, found := strings.Cut(part, "=")
-			if !found {
-				out = append(out, part)
+			rawName, rawValue, found := strings.Cut(part, "=")
+			name, err := url.QueryUnescape(rawName)
+			if err != nil {
 				continue
 			}
+			encodedName := url.QueryEscape(name)
 			if _, sensitive := redactedQueryParams[strings.ToLower(name)]; sensitive {
-				out = append(out, name+"="+redactedValue)
+				out = append(out, encodedName+"="+redactedValue)
 				continue
 			}
-			out = append(out, part)
+			if !found {
+				out = append(out, encodedName)
+				continue
+			}
+			if strings.ContainsRune(rawValue, ';') {
+				continue
+			}
+			value, err := url.QueryUnescape(rawValue)
+			if err != nil {
+				continue
+			}
+			out = append(out, sanitizeLogField(encodedName+"="+url.QueryEscape(value)))
 		}
 		return strings.Join(out, "&")
 	}

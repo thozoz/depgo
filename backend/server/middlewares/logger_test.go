@@ -101,6 +101,29 @@ func TestRedactRawQueryMalformedInput(t *testing.T) {
 	}
 }
 
+func TestRedactRawQueryMalformedDecodesNames(t *testing.T) {
+	// Regression: Gin decodes %61uth to auth, so a malformed companion pair
+	// must not make the logger skip redaction because it compared the raw name.
+	cases := []string{
+		"%61uth=SECRETVALUE&x=%ZZ",
+		"au%74h=SECRETVALUE&bad=%",
+		"%41%55%54%48=SECRETVALUE&x=%ZZ",
+		"token=SECRETVALUE&x=%ZZ",
+	}
+	for _, raw := range cases {
+		got := redactRawQuery(raw)
+		if strings.Contains(got, "SECRETVALUE") {
+			t.Fatalf("redacted query leaked credential for %q: %q", raw, got)
+		}
+		if !strings.Contains(got, redactedValue) {
+			t.Fatalf("redacted query missing marker for %q: %q", raw, got)
+		}
+	}
+	if got := redactRawQuery("%61uth=SECRET&x=%ZZ"); !strings.Contains(got, "auth=") {
+		t.Fatalf("decoded parameter name should be logged: %q", got)
+	}
+}
+
 func TestRedactingLoggerDoesNotWriteToken(t *testing.T) {
 	var buf bytes.Buffer
 	// Exercise the redaction helper directly: building a full gin context would
