@@ -71,7 +71,8 @@ export const TrashManagement: React.FC = () => {
     } catch (err: unknown) {
       if (err instanceof ApiError && (err.status === 409 || err.code === 409 || err.message.toLowerCase().includes('exist'))) {
         setCollisionItem(item);
-        setCustomTargetPath(item.original_path + '.restored');
+        // Keep a path the user already typed; only suggest the default once.
+        setCustomTargetPath((prev) => prev || item.original_path + '.restored');
         setCollisionError(t('trash.collision_error'));
       } else {
         alert(describeError(err, t('trash.restore_failed')));

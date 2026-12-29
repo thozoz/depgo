@@ -117,7 +117,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   };
 
   const copyToClipboard = async (text: string) => {
-    await copyText(text);
+    const ok = await copyText(text);
+    if (!ok) return;
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   };

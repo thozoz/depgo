@@ -114,13 +114,19 @@ export const App: React.FC = () => {
   const [dragOverCrumbPath, setDragOverCrumbPath] = useState<string | null>(null);
   const dragPreviewRef = useRef<HTMLDivElement>(null);
 
+  // Ignore responses from earlier directory requests that resolve after a
+  // newer navigation (prevents out-of-order responses showing the wrong folder).
+  const loadSeqRef = useRef(0);
+
   // Fetch file list with explicit pagination
   const loadFiles = useCallback(
     async (path = currentDir, targetPage = 1, refresh = false) => {
+      const seq = ++loadSeqRef.current;
       try {
         setLoading(true);
         setError(null);
         const resp = await fsApi.list(path, '', refresh, targetPage, perPage);
+        if (seq !== loadSeqRef.current) return;
         setItems(resp.content || []);
         setTotalFiles(resp.total || 0);
         setHasMore(!!resp.has_more);
@@ -128,9 +134,10 @@ export const App: React.FC = () => {
         setCurrentDir(path);
         setSelectedNames(new Set());
       } catch (err: unknown) {
+        if (seq !== loadSeqRef.current) return;
         setError(describeError(err, t('files.load_failed')));
       } finally {
-        setLoading(false);
+        if (seq === loadSeqRef.current) setLoading(false);
       }
     },
     [currentDir]
@@ -345,9 +352,14 @@ export const App: React.FC = () => {
   };
 
   const handleLogout = async () => {
-    await authApi.logout();
-    setIsAuthenticated(false);
-    setUser(null);
+    try {
+      await authApi.logout();
+    } finally {
+      // authApi.logout clears the stored token even when the request fails;
+      // always drop the authenticated UI as well.
+      setIsAuthenticated(false);
+      setUser(null);
+    }
   };
 
   const totalPages = Math.ceil(totalFiles / perPage) || 1;
