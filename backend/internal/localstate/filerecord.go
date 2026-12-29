@@ -106,6 +106,17 @@ func (s *Service) GetFileRecordByID(ctx context.Context, fileID string) (*model.
 	return &rec, nil
 }
 
+// sqlLikePrefix returns a LIKE pattern matching relPath or any descendant
+// beneath it, escaping the LIKE metacharacters (%, _, and the escape char) so a
+// directory name such as "a%b" cannot match an unrelated sibling "axxb".
+func sqlLikePrefix(normPath string) string {
+	replacer := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
+	if normPath == "" {
+		return `%`
+	}
+	return replacer.Replace(normPath) + "/%"
+}
+
 // MarkFileRecordDeleted marks the file record at relPath as deleted.
 // A subsequent file created at the same path will receive a distinct new FileID.
 func (s *Service) MarkFileRecordDeleted(ctx context.Context, tx *gorm.DB, relPath string) error {
@@ -122,28 +133,41 @@ func (s *Service) MarkFileRecordDeleted(ctx context.Context, tx *gorm.DB, relPat
 	}
 
 	now := time.Now()
-	prefix := normPath + "/"
 	if normPath == "" {
-		prefix = ""
-	}
-
-	var errDB error
-	if prefix == "" {
-		errDB = database.WithContext(ctx).Model(&model.FileRecord{}).
+		return database.WithContext(ctx).Model(&model.FileRecord{}).
 			Where("storage_id = ? AND is_deleted = ?", s.storageID, false).
 			Updates(map[string]interface{}{
 				"is_deleted": true,
 				"deleted_at": now,
 			}).Error
-	} else {
-		errDB = database.WithContext(ctx).Model(&model.FileRecord{}).
-			Where("storage_id = ? AND (relative_path = ? OR relative_path LIKE ?) AND is_deleted = ?", s.storageID, normPath, prefix+"%", false).
-			Updates(map[string]interface{}{
-				"is_deleted": true,
-				"deleted_at": now,
-			}).Error
 	}
-	return errDB
+
+	// LIKE treats %/_ as wildcards and SQLite compares it case-insensitively,
+	// so it only narrows the candidates; the byte-exact prefix check below
+	// decides which rows belong to the deleted path.
+	prefix := normPath + "/"
+	var candidates []model.FileRecord
+	if err := database.WithContext(ctx).
+		Where("storage_id = ? AND is_deleted = ? AND (relative_path = ? OR relative_path LIKE ? ESCAPE '\\')",
+			s.storageID, false, normPath, sqlLikePrefix(normPath)).
+		Find(&candidates).Error; err != nil {
+		return err
+	}
+	ids := make([]uint, 0, len(candidates))
+	for _, rec := range candidates {
+		if rec.RelativePath == normPath || strings.HasPrefix(rec.RelativePath, prefix) {
+			ids = append(ids, rec.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	return database.WithContext(ctx).Model(&model.FileRecord{}).
+		Where("id IN ?", ids).
+		Updates(map[string]interface{}{
+			"is_deleted": true,
+			"deleted_at": now,
+		}).Error
 }
 
 // UpdateFileRecordPath updates the path of a record and all descendants within a transaction,
@@ -177,14 +201,22 @@ func (s *Service) UpdateFileRecordPath(ctx context.Context, tx *gorm.DB, oldRelP
 		return err
 	}
 
-	// 2. Update descendant records if directory
+	// 2. Update descendant records if directory. LIKE narrows the candidates
+	// (and SQLite compares it case-insensitively), so an exact prefix check
+	// decides which rows actually live under the moved path.
 	oldPrefix := oldNorm + "/"
-	var descendants []model.FileRecord
+	var candidates []model.FileRecord
 	err = database.WithContext(ctx).
-		Where("storage_id = ? AND relative_path LIKE ? AND is_deleted = ?", s.storageID, oldPrefix+"%", false).
-		Find(&descendants).Error
+		Where("storage_id = ? AND relative_path LIKE ? ESCAPE '\\' AND is_deleted = ?", s.storageID, sqlLikePrefix(oldNorm), false).
+		Find(&candidates).Error
 	if err != nil {
 		return err
+	}
+	descendants := make([]model.FileRecord, 0, len(candidates))
+	for _, d := range candidates {
+		if strings.HasPrefix(d.RelativePath, oldPrefix) {
+			descendants = append(descendants, d)
+		}
 	}
 
 	for _, d := range descendants {
@@ -215,13 +247,18 @@ func (s *Service) UpdateFileRecordPath(ctx context.Context, tx *gorm.DB, oldRelP
 			Where("root_path = ?", oldShareRoot).
 			Update("root_path", newShareRoot).Error
 
-		// Descendant match on Share.RootPath
-		var subShares []model.Share
+		// Descendant match on Share.RootPath. Reserve LIKE for candidate
+		// narrowing and confirm the exact prefix before rewriting a share.
+		sharePrefix := oldShareRoot + "/"
+		var candidateShares []model.Share
 		if err := database.WithContext(ctx).
-			Where("root_path LIKE ?", oldShareRoot+"/%").
-			Find(&subShares).Error; err == nil {
-			for _, sh := range subShares {
-				subSuffix := strings.TrimPrefix(sh.RootPath, oldShareRoot+"/")
+			Where("root_path LIKE ? ESCAPE '\\'", sqlLikePrefix(oldShareRoot)).
+			Find(&candidateShares).Error; err == nil {
+			for _, sh := range candidateShares {
+				if !strings.HasPrefix(sh.RootPath, sharePrefix) {
+					continue
+				}
+				subSuffix := strings.TrimPrefix(sh.RootPath, sharePrefix)
 				updatedSharePath := stdpath.Join(newShareRoot, subSuffix)
 				_ = database.WithContext(ctx).Model(&model.Share{}).
 					Where("id = ?", sh.ID).
