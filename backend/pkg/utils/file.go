@@ -109,7 +109,7 @@ func CreateNestedFile(path string) (*os.File, error) {
 	if err := CreateNestedDirectory(basePath); err != nil {
 		return nil, err
 	}
-	return os.Create(path)
+	return os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0600)
 }
 
 // CreateTempFile create temp file from io.ReadCloser, and seek to 0
