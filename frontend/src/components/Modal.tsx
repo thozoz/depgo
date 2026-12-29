@@ -8,6 +8,8 @@ interface ModalProps {
   icon?: React.ReactNode;
   children: React.ReactNode;
   maxWidthClass?: string;
+  /** Prevent Escape/backdrop from closing while an operation is in progress. */
+  disableClose?: boolean;
 }
 
 export const Modal: React.FC<ModalProps> = ({
@@ -17,10 +19,15 @@ export const Modal: React.FC<ModalProps> = ({
   icon,
   children,
   maxWidthClass = 'max-w-md',
+  disableClose = false,
 }) => {
   const dialogRef = useRef<HTMLDivElement>(null);
   const previouslyFocusedElementRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  const disableCloseRef = useRef(disableClose);
   const titleId = React.useId();
+  onCloseRef.current = onClose;
+  disableCloseRef.current = disableClose;
 
   useEffect(() => {
     if (isOpen) {
@@ -30,7 +37,7 @@ export const Modal: React.FC<ModalProps> = ({
       const handleKeyDown = (e: KeyboardEvent) => {
         if (e.key === 'Escape') {
           e.preventDefault();
-          onClose();
+          if (!disableCloseRef.current) onCloseRef.current();
           return;
         }
 
@@ -76,7 +83,7 @@ export const Modal: React.FC<ModalProps> = ({
         }
       };
     }
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -85,7 +92,9 @@ export const Modal: React.FC<ModalProps> = ({
       {/* Backdrop */}
       <div
         className="fixed inset-0 bg-charcoal-900/50 backdrop-blur-sm transition-opacity"
-        onClick={onClose}
+        onClick={() => {
+          if (!disableClose) onClose();
+        }}
         aria-hidden="true"
       />
 
@@ -106,8 +115,11 @@ export const Modal: React.FC<ModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
-            className="p-1 text-charcoal-400 hover:text-charcoal-700 rounded-lg transition-colors"
+            onClick={() => {
+              if (!disableClose) onClose();
+            }}
+            disabled={disableClose}
+            className="p-1 text-charcoal-400 hover:text-charcoal-700 rounded-lg transition-colors disabled:opacity-40"
             aria-label="Kapat"
           >
             <CloseIcon className="w-5 h-5" />

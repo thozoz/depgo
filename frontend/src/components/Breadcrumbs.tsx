@@ -12,6 +12,8 @@ interface BreadcrumbsProps {
   currentPath: string;
   onNavigate: (path: string) => void;
   onDropToPath?: (targetPath: string, e: React.DragEvent) => void;
+  onDragEnterPath?: (targetPath: string) => void;
+  onDragLeavePath?: (targetPath: string) => void;
   dragOverPath?: string | null;
 }
 
@@ -19,6 +21,8 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
   currentPath,
   onNavigate,
   onDropToPath,
+  onDragEnterPath,
+  onDragLeavePath,
   dragOverPath,
 }) => {
   const { t } = useTranslation();
@@ -39,10 +43,24 @@ export const Breadcrumbs: React.FC<BreadcrumbsProps> = ({
               type="button"
               onClick={() => onNavigate(crumb.path)}
               disabled={isLast}
+              onDragEnter={(e) => {
+                if (onDropToPath && !isLast) {
+                  e.preventDefault();
+                  onDragEnterPath?.(crumb.path);
+                }
+              }}
               onDragOver={(e) => {
                 if (onDropToPath && !isLast) {
                   e.preventDefault();
                   e.dataTransfer.dropEffect = 'move';
+                  onDragEnterPath?.(crumb.path);
+                }
+              }}
+              onDragLeave={(e) => {
+                if (onDropToPath && !isLast) {
+                  const next = e.relatedTarget;
+                  if (next instanceof Node && e.currentTarget.contains(next)) return;
+                  onDragLeavePath?.(crumb.path);
                 }
               }}
               onDrop={(e) => {

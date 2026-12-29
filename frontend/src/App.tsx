@@ -276,6 +276,7 @@ export const App: React.FC = () => {
 
   // Drag and drop handlers
   const handleDragStartItem = (item: FileItem, e: React.DragEvent) => {
+    setDragOverCrumbPath(null);
     const targets = selectedNames.has(item.name)
       ? items.filter((i) => selectedNames.has(i.name))
       : [item];
@@ -305,6 +306,7 @@ export const App: React.FC = () => {
   const handleDropToFolder = async (folder: FileItem, e: React.DragEvent) => {
     e.preventDefault();
     setDragOverItemName(null);
+    setDragOverCrumbPath(null);
     const active = draggedItemsRef.current.length > 0 ? draggedItemsRef.current : draggedItems;
     const targets = active.filter((i) => i.name !== folder.name);
     if (targets.length === 0) return;
@@ -394,6 +396,10 @@ export const App: React.FC = () => {
                       currentPath={currentDir}
                       onNavigate={handleNavigateBreadcrumb}
                       onDropToPath={handleDropToBreadcrumb}
+                      onDragEnterPath={(path) => setDragOverCrumbPath(path)}
+                      onDragLeavePath={(path) =>
+                        setDragOverCrumbPath((prev) => (prev === path ? null : prev))
+                      }
                       dragOverPath={dragOverCrumbPath}
                     />
                   </div>

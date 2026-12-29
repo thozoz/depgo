@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { FileItem } from '../types';
 import {
   formatBytes,
@@ -28,6 +28,7 @@ import {
   MoreVerticalIcon,
 } from './Icons';
 import { useTranslation } from '../utils/i18n';
+import { useMenuKeyboard } from '../utils/menuKeyboard';
 
 interface FileGridProps {
   items: FileItem[];
@@ -72,6 +73,8 @@ export const FileGrid: React.FC<FileGridProps> = ({
 }) => {
   const { t } = useTranslation();
   const [activeMenuId, setActiveMenuId] = useState<string | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  useMenuKeyboard(Boolean(activeMenuId), menuRef, () => setActiveMenuId(null));
 
   if (items.length === 0) {
     return (
@@ -156,6 +159,8 @@ export const FileGrid: React.FC<FileGridProps> = ({
                   onClick={() => setActiveMenuId(activeMenuId === item.name ? null : item.name)}
                   className="p-1 text-charcoal-400 hover:text-charcoal-900 rounded-md hover:bg-charcoal-100"
                   aria-label={t('files.actions_menu', { name: item.name })}
+                  aria-haspopup="menu"
+                  aria-expanded={activeMenuId === item.name}
                 >
                   <MoreVerticalIcon className="w-4 h-4" />
                 </button>
@@ -168,6 +173,7 @@ export const FileGrid: React.FC<FileGridProps> = ({
                       aria-hidden="true"
                     />
                     <div
+                      ref={menuRef}
                       role="menu"
                       aria-label={t('files.actions_menu', { name: item.name })}
                       className="absolute right-0 top-full mt-1 z-40 w-44 bg-white border border-charcoal-200 rounded-xl shadow-xl py-1 text-left text-xs divide-y divide-charcoal-100"

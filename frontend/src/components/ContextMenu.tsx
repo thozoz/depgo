@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: AGPL-3.0-or-later
  */
 
-import React, { useEffect, useRef } from 'react';
+import React, { useRef } from 'react';
 import { FileItem } from '../types';
 import {
   isEditableTextFile,
@@ -20,6 +20,7 @@ import {
   TrashIcon,
 } from './Icons';
 import { useTranslation } from '../utils/i18n';
+import { useMenuKeyboard } from '../utils/menuKeyboard';
 
 export interface ContextMenuPosition {
   x: number;
@@ -54,18 +55,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 }) => {
   const { t } = useTranslation();
   const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        onClose();
-      }
-    };
-    if (position) {
-      window.addEventListener('keydown', handleKeyDown);
-    }
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [position, onClose]);
+  useMenuKeyboard(Boolean(position), menuRef, onClose);
 
   if (!position) return null;
 

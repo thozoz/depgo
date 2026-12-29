@@ -72,6 +72,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
     if (slug && !/^[A-Za-z0-9_-]{1,32}$/.test(slug)) {
       setError(t('share.slug_invalid'));
       return;
@@ -133,6 +134,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       title={existingShare ? t('share.edit_title') : t('share.title')}
       icon={<ShareIcon className="w-5 h-5 text-accent" />}
       maxWidthClass="max-w-lg"
+      disableClose={loading}
     >
       {/* Ready Box */}
       {createdShare && (
@@ -262,6 +264,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               type="checkbox"
               checked={allowPreview}
               onChange={(e) => setAllowPreview(e.target.checked)}
+              disabled={loading}
               className="rounded text-accent focus:ring-accent"
             />
             <span>{t('share.allow_preview')}</span>
@@ -272,6 +275,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
               type="checkbox"
               checked={allowDownload}
               onChange={(e) => setAllowDownload(e.target.checked)}
+              disabled={loading}
               className="rounded text-accent focus:ring-accent"
             />
             <span>{t('share.allow_download')}</span>
