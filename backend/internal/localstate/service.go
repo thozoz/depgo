@@ -34,6 +34,8 @@ type Service struct {
 	osRoot    *os.Root // anchored to rootPath
 	stateRoot *os.Root // anchored to statePath
 
+	mkdirPerm os.FileMode
+
 	db *gorm.DB
 
 	// shortcut: storage-level mutex for all mutations, upgrade to per-file hierarchy locking if multi-user concurrency bottlenecked
@@ -46,6 +48,9 @@ type Config struct {
 	RootPath  string
 	StatePath string
 	DB        *gorm.DB
+	// MkdirPerm is the permission mode used when creating directories inside
+	// the served root. Zero defaults to 0755.
+	MkdirPerm os.FileMode
 }
 
 // New creates and initializes a new localstate Service.
@@ -112,6 +117,10 @@ func New(cfg Config) (*Service, error) {
 		return nil, fmt.Errorf("open os.Root for state [%s]: %w", cleanState, err)
 	}
 
+	mkdirPerm := cfg.MkdirPerm
+	if mkdirPerm == 0 {
+		mkdirPerm = 0o755
+	}
 	svc := &Service{
 		storageID:   cfg.StorageID,
 		rootPath:    cleanRoot,
@@ -121,6 +130,7 @@ func New(cfg Config) (*Service, error) {
 		versionPath: versionPath,
 		osRoot:      osRoot,
 		stateRoot:   stateRoot,
+		mkdirPerm:   mkdirPerm,
 		db:          cfg.DB,
 	}
 

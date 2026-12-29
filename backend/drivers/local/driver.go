@@ -151,6 +151,7 @@ func (d *Local) Init(ctx context.Context) error {
 		RootPath:  d.GetRootPath(),
 		StatePath: d.Addition.StateFolder,
 		DB:        db.GetDb(),
+		MkdirPerm: os.FileMode(d.mkdirPerm),
 	})
 	if err != nil {
 		return fmt.Errorf("init localstate service: %w", err)

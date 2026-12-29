@@ -160,16 +160,14 @@ func (s *Service) SaveText(ctx context.Context, storageRelPath string, content [
 		return 0, err
 	}
 
-	parentRel := stdpath.Dir(normRel)
-	if parentRel == "." {
-		parentRel = ""
-	}
-	if err := s.CheckSymlink(parentRel); err != nil {
-		return 0, err
-	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	// Re-check the full path, including the final component, while holding the
+	// service lock so a symlink cannot be swapped in between check and use.
+	if err := s.CheckSymlink(normRel); err != nil {
+		return 0, err
+	}
 
 	// In-lock revision check
 	var currentRec *model.FileRecord
@@ -210,8 +208,9 @@ func (s *Service) SaveText(ctx context.Context, storageRelPath string, content [
 	// Stage: write into temporary file inside private staging directory
 	tempFileName := fmt.Sprintf("stg_txt_%s", random.String(12))
 	tempDiskPath := filepath.Join(s.stagingPath, tempFileName)
+	tempRel := stdpath.Join("staging", tempFileName)
 
-	tempFile, err := os.OpenFile(tempDiskPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
+	tempFile, err := s.stateRoot.OpenFile(tempRel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 	if err != nil {
 		return 0, fmt.Errorf("create staging file: %w", err)
 	}
@@ -219,7 +218,7 @@ func (s *Service) SaveText(ctx context.Context, storageRelPath string, content [
 	var writeErr error
 	defer func() {
 		if writeErr != nil {
-			_ = os.Remove(tempDiskPath)
+			_ = s.stateRoot.Remove(tempRel)
 		}
 	}()
 
@@ -239,7 +238,7 @@ func (s *Service) SaveText(ctx context.Context, storageRelPath string, content [
 	}
 
 	// Sync staging directory
-	if stagingDir, err := os.Open(s.stagingPath); err == nil {
+	if stagingDir, err := s.stateRoot.Open("staging"); err == nil {
 		_ = stagingDir.Sync()
 		_ = stagingDir.Close()
 	}

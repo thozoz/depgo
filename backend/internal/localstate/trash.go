@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	stdpath "path"
 	"path/filepath"
 	"syscall"
 	"time"
@@ -145,6 +146,12 @@ func (s *Service) RestoreFromTrash(ctx context.Context, trashID string, customTa
 		return nil, err
 	}
 
+	// Reject symlinks at the destination or anywhere in its parent chain before
+	// touching the filesystem.
+	if err := s.CheckSymlink(normTarget); err != nil {
+		return nil, err
+	}
+
 	// Check if destination already exists; fail without overwrite
 	if _, err := s.osRoot.Stat(normTarget); err == nil {
 		return nil, fmt.Errorf("%w: cannot restore over existing path [%s]", ErrDestinationExists, normTarget)
@@ -152,10 +159,19 @@ func (s *Service) RestoreFromTrash(ctx context.Context, trashID string, customTa
 		return nil, fmt.Errorf("check destination for restore: %w", err)
 	}
 
-	// Ensure parent directory exists
-	parentDir := filepath.Dir(dstDiskPath)
-	if err := os.MkdirAll(parentDir, 0755); err != nil {
-		return nil, fmt.Errorf("create restore parent dir: %w", err)
+	// Ensure parent directory exists through the anchored root and using the
+	// storage's configured mkdir permission.
+	parentRel := stdpath.Dir(normTarget)
+	if parentRel == "." {
+		parentRel = ""
+	}
+	if parentRel != "" {
+		if err := s.CheckSymlink(parentRel); err != nil {
+			return nil, err
+		}
+		if err := s.osRoot.MkdirAll(parentRel, s.mkdirPerm); err != nil {
+			return nil, fmt.Errorf("create restore parent dir: %w", err)
+		}
 	}
 
 	// Journal before mutation
