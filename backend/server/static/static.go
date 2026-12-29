@@ -121,12 +121,11 @@ func mountFolder(r gin.IRoutes, root fs.FS, folder string) {
 func Static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc)) {
 	initStatic()
 	initIndex()
+	basePath := configuredBasePath()
 	folders := []string{"assets", "images", "streamer", "static"}
 	r.Use(func(c *gin.Context) {
-		for i := range folders {
-			if strings.HasPrefix(c.Request.RequestURI, fmt.Sprintf("/%s/", folders[i])) {
-				c.Header("Cache-Control", "public, max-age=15552000")
-			}
+		if isAssetPath(c.Request.URL.Path, basePath) {
+			c.Header("Cache-Control", "public, max-age=15552000")
 		}
 	})
 	for _, folder := range folders {
@@ -140,13 +139,13 @@ func Static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc)) {
 		}
 		// An API path that is not registered is a 404, not the SPA shell: answering
 		// 200 with HTML made a removed endpoint look like it still existed.
-		if strings.HasPrefix(c.Request.URL.Path, "/api/") {
+		if isAPIPath(c.Request.URL.Path, basePath) {
 			c.String(404, "404 page not found")
 			return
 		}
 		c.Header("Content-Type", "text/html")
 		c.Status(200)
-		if strings.HasPrefix(c.Request.URL.Path, "/@manage") {
+		if strings.HasPrefix(stripBasePath(c.Request.URL.Path, basePath), "/@manage") {
 			_, _ = c.Writer.WriteString(conf.ManageHtml())
 		} else {
 			_, _ = c.Writer.WriteString(conf.IndexHtml())
@@ -154,6 +153,47 @@ func Static(r *gin.RouterGroup, noRoute func(handlers ...gin.HandlerFunc)) {
 		c.Writer.Flush()
 		c.Writer.WriteHeaderNow()
 	})
+}
+
+func configuredBasePath() string {
+	if conf.URL == nil {
+		return ""
+	}
+	basePath := utils.FixAndCleanPath(conf.URL.Path)
+	if basePath == "/" {
+		return ""
+	}
+	return basePath
+}
+
+// stripBasePath removes the configured site URL path prefix so NoRoute and
+// cache checks see the path relative to the application mount point.
+func stripBasePath(reqPath, basePath string) string {
+	if basePath == "" || basePath == "/" {
+		return reqPath
+	}
+	basePath = strings.TrimSuffix(basePath, "/")
+	if reqPath == basePath {
+		return "/"
+	}
+	if strings.HasPrefix(reqPath, basePath+"/") {
+		return strings.TrimPrefix(reqPath, basePath)
+	}
+	return reqPath
+}
+
+func isAssetPath(reqPath, basePath string) bool {
+	rel := stripBasePath(reqPath, basePath)
+	for _, folder := range []string{"assets", "images", "streamer", "static"} {
+		if strings.HasPrefix(rel, "/"+folder+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+func isAPIPath(reqPath, basePath string) bool {
+	return strings.HasPrefix(stripBasePath(reqPath, basePath), "/api/")
 }
 
 // ServeSPA serves the primary React SPA index.html
