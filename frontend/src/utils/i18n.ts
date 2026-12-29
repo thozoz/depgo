@@ -708,7 +708,10 @@ export function t(key: string, params?: Record<string, string | number>): string
 
   if (params) {
     Object.entries(params).forEach(([k, v]) => {
-      text = text.replace(new RegExp(`\\{${k}\\}`, 'g'), String(v));
+      // Use a replacer function so "$&", "$1" etc. in file/share names are
+      // inserted literally instead of being interpreted as replacement patterns.
+      const pattern = new RegExp(`\\{${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\}`, 'g');
+      text = text.replace(pattern, () => String(v));
     });
   }
 

@@ -57,7 +57,8 @@ export const ShareManagement: React.FC = () => {
 
   const handleCopy = async (shareId: string) => {
     const url = `${window.location.origin}/s/${shareId}`;
-    await copyText(url);
+    const ok = await copyText(url);
+    if (!ok) return;
     setCopiedId(shareId);
     setTimeout(() => setCopiedId(null), 2000);
   };

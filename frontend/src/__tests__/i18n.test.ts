@@ -31,6 +31,13 @@ describe('i18n language infrastructure', () => {
     expect(t('files.selected_count', { count: 5 })).toBe('5 selected');
   });
 
+  it('does not treat dollar sequences in parameters as replacement patterns', () => {
+    setLanguage('en');
+    expect(t('guest.shared_label', { name: 'a$&b.txt' })).toBe('Shared: a$&b.txt');
+    expect(t('guest.shared_label', { name: "x$'y" })).toBe("Shared: x$'y");
+    expect(t('files.selected_count', { count: '$1' })).toBe('$1 selected');
+  });
+
   it('integrates with describeError in multiple languages', () => {
     setLanguage('tr');
     expect(describeError(new ApiError(200, 400, 'username or password is incorrect'), 'fallback')).toBe(

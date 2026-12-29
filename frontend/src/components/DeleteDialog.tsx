@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { FileItem } from '../types';
 import { Modal } from './Modal';
 import { TrashIcon } from './Icons';
@@ -25,6 +25,13 @@ export const DeleteDialog: React.FC<DeleteDialogProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   const targets = items && items.length > 0 ? items : item ? [item] : [];
+
+  useEffect(() => {
+    if (isOpen) {
+      setError(null);
+      setLoading(false);
+    }
+  }, [isOpen, item, items]);
 
   if (!isOpen || targets.length === 0) return null;
 
