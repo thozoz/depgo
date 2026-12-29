@@ -490,8 +490,8 @@ func TestBootstrapQuotedRootPath(t *testing.T) {
 	quotedPath := `/srv/data "special"/files`
 	addition := map[string]string{
 		"root_folder_path": quotedPath,
-		"state_folder":    "/srv/data/.state",
-		"mkdir_perm":      "755",
+		"state_folder":     "/srv/data/.state",
+		"mkdir_perm":       "755",
 	}
 	encoded, err := json.Marshal(addition)
 	require.NoError(t, err)
@@ -564,12 +564,12 @@ func TestPublicShareRepeatedRangeAndContentAccessAcrossUpdatedAtChange(t *testin
 	r, _, adminToken, rootDir, _ := setupTestServer(t)
 
 	// Create test file
-	filePath := filepath.Join(rootDir, "stream_test.txt")
+	filePath := filepath.Join(rootDir, "stream_test.png")
 	fileData := []byte("0123456789abcdefghijklmnopqrstuvwxyz")
 	require.NoError(t, os.WriteFile(filePath, fileData, 0644))
 
 	// Create share with password
-	createBody := `{"path":"/stream_test.txt","name":"stream_share","password":"secretpassword"}`
+	createBody := `{"path":"/stream_test.png","name":"stream_share","password":"secretpassword"}`
 	reqCreate := httptest.NewRequest("POST", "/api/share/create", strings.NewReader(createBody))
 	reqCreate.Header.Set("Authorization", adminToken)
 	reqCreate.Header.Set("Content-Type", "application/json")
@@ -632,7 +632,7 @@ func TestPublicShareRepeatedRangeAndContentAccessAcrossUpdatedAtChange(t *testin
 	assert.True(t, revokedCode == 401 || revokedCode == 404, "revoked share must reject access, got code %d", revokedCode)
 
 	// Access limit / burn-after-read semantics preservation test
-	createBurnBody := `{"path":"/stream_test.txt","name":"burn_share","password":"burnpassword","access_limit":1}`
+	createBurnBody := `{"path":"/stream_test.png","name":"burn_share","password":"burnpassword","access_limit":1}`
 	reqBurnCreate := httptest.NewRequest("POST", "/api/share/create", strings.NewReader(createBurnBody))
 	reqBurnCreate.Header.Set("Authorization", adminToken)
 	reqBurnCreate.Header.Set("Content-Type", "application/json")
