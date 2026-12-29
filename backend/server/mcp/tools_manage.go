@@ -123,6 +123,15 @@ func handleFsMove(ctx context.Context, user *model.User, req mcp.CallToolRequest
 	if err := checkManage(user, srcDir, common.PermMove); err != nil {
 		return toolError(err.Error())
 	}
+	for _, name := range names {
+		dstPath, err := utils.JoinUnderBase(dstDir, name)
+		if err != nil {
+			return toolErrorf("invalid name %q: %s", name, err.Error())
+		}
+		if err := checkManage(user, dstPath, common.PermWrite); err != nil {
+			return toolError(err.Error())
+		}
+	}
 
 	ctx = context.WithValue(ctx, "user", user)
 	for i, name := range names {
@@ -161,6 +170,15 @@ func handleFsCopy(ctx context.Context, user *model.User, req mcp.CallToolRequest
 	}
 	if err := checkManage(user, srcDir, common.PermCopy); err != nil {
 		return toolError(err.Error())
+	}
+	for _, name := range names {
+		dstPath, err := utils.JoinUnderBase(dstDir, name)
+		if err != nil {
+			return toolErrorf("invalid name %q: %s", name, err.Error())
+		}
+		if err := checkManage(user, dstPath, common.PermWrite); err != nil {
+			return toolError(err.Error())
+		}
 	}
 
 	ctx = context.WithValue(ctx, "user", user)
