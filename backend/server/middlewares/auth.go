@@ -17,6 +17,15 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
+// debugAuthUser logs only the user's identifier. Formatting the full model.User
+// with %+v printed PwdHash, Salt and OtpSecret despite their json:"-" tags.
+func debugAuthUser(action string, user *model.User) {
+	if user == nil {
+		return
+	}
+	log.Debugf("%s: id=%d username=%s", action, user.ID, user.Username)
+}
+
 // Auth is a middleware that checks if the user is logged in.
 // if token is empty, set user to guest
 func Auth(c *gin.Context) {
@@ -32,7 +41,7 @@ func Auth(c *gin.Context) {
 		if !HandleSession(c, admin) {
 			return
 		}
-		log.Debugf("use admin token: %+v", admin)
+		debugAuthUser("use admin token", admin)
 		c.Next()
 		return
 	}
@@ -60,7 +69,7 @@ func Auth(c *gin.Context) {
 		if !HandleSession(c, guest) {
 			return
 		}
-		log.Debugf("use empty token: %+v", guest)
+		debugAuthUser("use empty token", guest)
 		c.Next()
 		return
 	}
@@ -99,7 +108,7 @@ func Auth(c *gin.Context) {
 	if !bindClaimDeviceKey(c, userClaims) || !HandleSession(c, user) {
 		return
 	}
-	log.Debugf("use login token: %+v", user)
+	debugAuthUser("use login token", user)
 	c.Next()
 }
 
@@ -159,7 +168,7 @@ func Authn(c *gin.Context) {
 			return
 		}
 		c.Set("user", admin)
-		log.Debugf("use admin token: %+v", admin)
+		debugAuthUser("use admin token", admin)
 		c.Next()
 		return
 	}
@@ -171,7 +180,7 @@ func Authn(c *gin.Context) {
 			return
 		}
 		c.Set("user", guest)
-		log.Debugf("use empty token: %+v", guest)
+		debugAuthUser("use empty token", guest)
 		c.Next()
 		return
 	}
@@ -225,7 +234,7 @@ func Authn(c *gin.Context) {
 	}
 	c.Set("device_key", userClaims.DeviceKey)
 	c.Set("user", user)
-	log.Debugf("use login token: %+v", user)
+	debugAuthUser("use login token", user)
 	c.Next()
 }
 
