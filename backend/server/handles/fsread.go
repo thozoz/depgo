@@ -339,10 +339,13 @@ func toObjsResp(objs []model.Obj, parent string, encrypt bool) []ObjLabelResp {
 		}
 		thumb, _ := model.GetThumb(obj)
 		storageClass, _ := model.GetStorageClass(obj)
+		virtualPath := utils.FixAndCleanPath(stdpath.Join(parent, obj.GetName()))
 		resp = append(resp, ObjLabelResp{
-			Id:           obj.GetID(),
-			Path:         obj.GetPath(),
-			VirtualPath:  utils.FixAndCleanPath(stdpath.Join(parent, obj.GetName())),
+			Id: obj.GetID(),
+			// Never expose the driver's raw filesystem path (absolute server
+			// path for local storage); clients address files by virtual_path.
+			Path:         virtualPath,
+			VirtualPath:  virtualPath,
 			Name:         obj.GetName(),
 			Size:         obj.GetSize(),
 			IsDir:        obj.IsDir(),
@@ -475,8 +478,9 @@ func FsGet(c *gin.Context) {
 	storageClass, _ := model.GetStorageClass(obj)
 	common.SuccessResp(c, FsGetResp{
 		ObjResp: ObjResp{
-			Id:           obj.GetID(),
-			Path:         obj.GetPath(),
+			Id: obj.GetID(),
+			// Avoid leaking the absolute server path of local storage.
+			Path:         utils.FixAndCleanPath(reqPath),
 			VirtualPath:  utils.FixAndCleanPath(reqPath),
 			Name:         obj.GetName(),
 			Size:         obj.GetSize(),
