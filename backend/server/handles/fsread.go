@@ -468,7 +468,7 @@ func FsGet(c *gin.Context) {
 	parentPath := stdpath.Dir(reqPath)
 	sameLevelFiles, err := fs.List(c, parentPath, &fs.ListArgs{})
 	if err == nil {
-		related = filterRelated(sameLevelFiles, obj)
+		related = filterRelatedAccessible(user, parentPath, filterRelated(sameLevelFiles, obj))
 	}
 	parentMeta, _ := op.GetNearestMeta(parentPath)
 	thumb, _ := model.GetThumb(obj)
@@ -497,6 +497,29 @@ func FsGet(c *gin.Context) {
 		WebProxy: storageErr == nil && storage.GetStorage().WebProxy,
 		Related:  toObjsResp(related, parentPath, isEncrypt(parentMeta, parentPath)),
 	})
+}
+
+// filterRelatedAccessible keeps only related siblings the caller is actually
+// allowed to read. FsGet authorizes reqPath, not its siblings; without these
+// per-child role and meta checks a user could learn metadata of hidden or
+// password-protected files that share a prefix with a readable file.
+func filterRelatedAccessible(user *model.User, parentPath string, objs []model.Obj) []model.Obj {
+	related := make([]model.Obj, 0, len(objs))
+	for _, obj := range objs {
+		childPath := stdpath.Join(parentPath, obj.GetName())
+		if !common.CanReadPathByRole(user, childPath) {
+			continue
+		}
+		meta, err := op.GetNearestMeta(childPath)
+		if err != nil && !errors.Is(errors.Cause(err), errs.MetaNotFound) {
+			continue
+		}
+		if !common.CanAccessWithRoles(user, meta, childPath, "") {
+			continue
+		}
+		related = append(related, obj)
+	}
+	return related
 }
 
 func filterRelated(objs []model.Obj, obj model.Obj) []model.Obj {
