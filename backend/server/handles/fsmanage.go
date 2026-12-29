@@ -73,6 +73,26 @@ type MoveCopyReq struct {
 	SkipExisting bool `json:"skip_existing"`
 }
 
+// canWriteDestination reports whether user may create/overwrite dstPath.
+//
+// Move and copy authorize the source with a dedicated permission bit, but the
+// destination also needs write access: checking only the source let a user
+// scoped to /inbox move files into another user's read-only directory.
+func canWriteDestination(user *model.User, dstPath string) (bool, error) {
+	meta, err := op.GetNearestMeta(stdpath.Dir(dstPath))
+	if err != nil {
+		if !errors.Is(errors.Cause(err), errs.MetaNotFound) {
+			return false, err
+		}
+		meta = nil
+	}
+	if !common.CanAccessWithRoles(user, meta, dstPath, "") {
+		return false, nil
+	}
+	perm := common.MergeRolePermissions(user, dstPath)
+	return common.HasPermission(perm, common.PermWrite) || common.CanWrite(meta, stdpath.Dir(dstPath)), nil
+}
+
 func FsMove(c *gin.Context) {
 	var req MoveCopyReq
 	if err := c.ShouldBind(&req); err != nil {
@@ -106,6 +126,22 @@ func FsMove(c *gin.Context) {
 	if !common.HasPermission(permMove, common.PermMove) {
 		common.ErrorResp(c, errs.PermissionDenied, 403)
 		return
+	}
+	for _, name := range req.Names {
+		dstPath, err := utils.JoinUnderBase(dstDir, name)
+		if err != nil {
+			common.ErrorResp(c, err, 400)
+			return
+		}
+		ok, err := canWriteDestination(user, dstPath)
+		if err != nil {
+			common.ErrorResp(c, err, 500, true)
+			return
+		}
+		if !ok {
+			common.ErrorResp(c, errs.PermissionDenied, 403)
+			return
+		}
 	}
 	if !req.Overwrite {
 		for _, name := range req.Names {
@@ -173,6 +209,22 @@ func FsCopy(c *gin.Context) {
 	if !common.HasPermission(perm, common.PermCopy) {
 		common.ErrorResp(c, errs.PermissionDenied, 403)
 		return
+	}
+	for _, name := range req.Names {
+		dstPath, err := utils.JoinUnderBase(dstDir, name)
+		if err != nil {
+			common.ErrorResp(c, err, 400)
+			return
+		}
+		ok, err := canWriteDestination(user, dstPath)
+		if err != nil {
+			common.ErrorResp(c, err, 500, true)
+			return
+		}
+		if !ok {
+			common.ErrorResp(c, errs.PermissionDenied, 403)
+			return
+		}
 	}
 	if !req.Overwrite && !req.SkipExisting {
 		for _, name := range req.Names {
