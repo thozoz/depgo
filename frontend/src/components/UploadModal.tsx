@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { fsApi, ApiError } from '../api/client';
 import { formatBytes, joinPath } from '../utils/format';
 import { Modal } from './Modal';
@@ -35,8 +35,24 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Reset the queue whenever the modal closes or the target directory changes,
+  // so files picked in one folder can never be uploaded into another.
+  useEffect(() => {
+    if (!isOpen) {
+      uploadsRef.current.forEach((u) => u.controller?.abort());
+      setUploads([]);
+      setIsUploading(false);
+      setDragOver(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  }, [isOpen, currentDir]);
+
+  const uploadsRef = useRef<FileUploadState[]>(uploads);
+  uploadsRef.current = uploads;
+
   const handleFilesSelected = (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    if (fileInputRef.current) fileInputRef.current.value = '';
     const newUploads: FileUploadState[] = Array.from(files).map((file) => ({
       file,
       progress: 0,
@@ -130,7 +146,10 @@ export const UploadModal: React.FC<UploadModalProps> = ({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={onClose}
+      onClose={() => {
+        if (!isUploading) onClose();
+      }}
+      disableClose={isUploading}
       title={t('upload.title')}
       icon={<UploadIcon className="w-5 h-5 text-accent" />}
       maxWidthClass="max-w-md"
