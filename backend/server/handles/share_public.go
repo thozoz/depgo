@@ -3,6 +3,7 @@ package handles
 import (
 	"errors"
 	"math"
+	"net/http"
 	stdpath "path"
 	"strconv"
 	"time"
@@ -43,7 +44,13 @@ func ResetShareAuthLimiter() {
 
 // bindPublicShareReq keeps struct, field and validator details out of the
 // public response; they stay in the server log.
+// maxPublicShareBodyBytes bounds public share request bodies. These routes are
+// unauthenticated, so an unbounded JSON body would let anyone consume memory
+// before the handler even validates the fields.
+const maxPublicShareBodyBytes = 64 * 1024
+
 func bindPublicShareReq(c *gin.Context, req any) bool {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxPublicShareBodyBytes)
 	if err := c.ShouldBind(req); err != nil {
 		log.Warnf("public share request rejected: %v", err)
 		common.ErrorStrResp(c, "invalid request", 400)
@@ -128,6 +135,13 @@ func AuthPublicShare(c *gin.Context) {
 	if !bindPublicShareReq(c, &req) {
 		return
 	}
+	// Reject malformed share ids before touching the limiter or the database:
+	// unauthenticated callers could otherwise store arbitrarily long unique ids
+	// in the limiter maps.
+	if !shareIDPattern.MatchString(req.ShareID) {
+		common.ErrorStrResp(c, "password is incorrect", 403)
+		return
+	}
 	// Bound online password guessing before touching the database. A locked key
 	// is answered with 429 and no hint about whether the share exists.
 	limitKey := shareAuthLimitKey(c, req.ShareID)
@@ -139,9 +153,11 @@ func AuthPublicShare(c *gin.Context) {
 	share, err := db.GetShareByShareID(req.ShareID)
 	if err != nil {
 		// Count unknown ids too, otherwise an attacker could enumerate share
-		// ids for free. The response stays identical to a wrong password.
-		shareAuthLimiter.Failure(limitKey, req.ShareID)
-		common.ErrorResp(c, err, 404)
+		// ids for free. The response and delay stay identical to a wrong
+		// password so existence is not leaked.
+		delay, _ := shareAuthLimiter.Failure(limitKey, req.ShareID)
+		shareAuthLimiter.ApplyDelay(delay)
+		common.ErrorStrResp(c, "password is incorrect", 403)
 		return
 	}
 	if !ensureShareAvailable(c, share) {
@@ -183,6 +199,10 @@ func shareAuthLimitKey(c *gin.Context, shareID string) string {
 func ListPublicShare(c *gin.Context) {
 	var req PublicShareListReq
 	if !bindPublicShareReq(c, &req) {
+		return
+	}
+	if !shareIDPattern.MatchString(req.ShareID) {
+		common.ErrorStrResp(c, "share not found", 404)
 		return
 	}
 	req.Page, req.PerPage = normalizeListPage(req.Page, req.PerPage)
@@ -245,6 +265,10 @@ func ListPublicShare(c *gin.Context) {
 func GetPublicShare(c *gin.Context) {
 	var req PublicShareReq
 	if !bindPublicShareReq(c, &req) {
+		return
+	}
+	if !shareIDPattern.MatchString(req.ShareID) {
+		common.ErrorStrResp(c, "share not found", 404)
 		return
 	}
 	share, err := db.GetShareByShareID(req.ShareID)

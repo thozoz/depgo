@@ -160,8 +160,8 @@ func (l *AuthLimiter) Failure(key, shareID string) (delay time.Duration, locked 
 	l.mu.Lock()
 	now := l.Now()
 	l.cleanupLocked(now)
-	keyLocked := l.recordLocked(l.keys, key, now, l.maxPerKey, true)
-	shareLocked := l.recordLocked(l.shares, shareID, now, l.maxPerShare, false)
+	keyLocked := l.recordLocked(l.keys, key, now, l.maxPerKey)
+	shareLocked := l.recordLocked(l.shares, shareID, now, l.maxPerShare)
 	delay = l.penalty
 	if c, ok := l.keys[key]; ok {
 		delay = time.Duration(c.failures) * l.penalty
@@ -174,9 +174,9 @@ func (l *AuthLimiter) Failure(key, shareID string) (delay time.Duration, locked 
 	return delay, keyLocked || shareLocked
 }
 
-func (l *AuthLimiter) recordLocked(set map[string]*authCounter, key string, now time.Time, max int, enforceCap bool) bool {
-	if enforceCap && len(set) >= l.maxKeys {
-		l.evictLocked()
+func (l *AuthLimiter) recordLocked(set map[string]*authCounter, key string, now time.Time, max int) bool {
+	if len(set) >= l.maxKeys {
+		l.evictLocked(set)
 	}
 	c, ok := set[key]
 	if !ok {
@@ -249,17 +249,33 @@ func (l *AuthLimiter) pruneLocked(set map[string]*authCounter, now time.Time) {
 	}
 }
 
-// evictLocked makes room in the key map when an attacker floods it with random
-// keys. Dropping the whole map is acceptable: it only happens under abuse, and
-// the per-share counter still bounds guessing for any individual share.
-func (l *AuthLimiter) evictLocked() {
+// evictLocked makes room in a limiter map when an attacker floods it with
+// random keys. Dropping entries that are not currently locked is acceptable:
+// it only happens under abuse, and the other cap still bounds guessing.
+func (l *AuthLimiter) evictLocked(set map[string]*authCounter) {
 	now := l.Now()
-	for k, c := range l.keys {
+	for k, c := range set {
 		if c.lockedUntil.IsZero() || !now.Before(c.lockedUntil) {
-			delete(l.keys, k)
+			delete(set, k)
 		}
 	}
-	if len(l.keys) >= l.maxKeys {
-		l.keys = make(map[string]*authCounter)
+	if len(set) >= l.maxKeys {
+		for k := range set {
+			delete(set, k)
+		}
 	}
+}
+
+// TrackedKeys reports the number of per-key counter entries (tests/diagnostics).
+func (l *AuthLimiter) TrackedKeys() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.keys)
+}
+
+// TrackedShares reports the number of per-share counter entries (tests/diagnostics).
+func (l *AuthLimiter) TrackedShares() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return len(l.shares)
 }
