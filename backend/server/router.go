@@ -14,7 +14,21 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
+// ConfigureTrustedProxies applies the operator-configured trusted proxy list to
+// the engine. An empty list (the default) means no peer may supply forwarding
+// headers, so ClientIP and request scheme/host come from the connection itself.
+func ConfigureTrustedProxies(e *gin.Engine) error {
+	proxies := conf.Conf.Scheme.TrustedProxies
+	if len(proxies) == 0 {
+		return e.SetTrustedProxies(nil)
+	}
+	return e.SetTrustedProxies(proxies)
+}
+
 func Init(e *gin.Engine) {
+	if err := ConfigureTrustedProxies(e); err != nil {
+		utils.Log.Fatalf("invalid trusted_proxies configuration: %v", err)
+	}
 	urlPath := ""
 	if conf.URL != nil {
 		urlPath = conf.URL.Path
@@ -144,6 +158,9 @@ func Cors(r *gin.Engine) {
 }
 
 func InitS3(e *gin.Engine) {
+	if err := ConfigureTrustedProxies(e); err != nil {
+		utils.Log.Fatalf("invalid trusted_proxies configuration: %v", err)
+	}
 	Cors(e)
 	S3Server(e.Group("/"))
 }

@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alist-org/alist/v3/internal/conf"
 	"github.com/alist-org/alist/v3/internal/db"
 	"github.com/alist-org/alist/v3/internal/model"
 	shareauth "github.com/alist-org/alist/v3/internal/share"
@@ -440,12 +441,27 @@ func TestSecurityHeadersPresent(t *testing.T) {
 	assert.Empty(t, w.Header().Get("Strict-Transport-Security"),
 		"HSTS must not be emitted for plain HTTP")
 
+	// X-Forwarded-Proto is only honored from a configured trusted proxy; a
+	// direct client must not be able to toggle HSTS (or any scheme-dependent
+	// behavior) with a header.
+	reqSpoofed := httptest.NewRequest("GET", "/ping", nil)
+	reqSpoofed.Header.Set("X-Forwarded-Proto", "https")
+	reqSpoofed.RemoteAddr = "203.0.113.60:1234"
+	wSpoofed := httptest.NewRecorder()
+	r.ServeHTTP(wSpoofed, reqSpoofed)
+	assert.Empty(t, wSpoofed.Header().Get("Strict-Transport-Security"),
+		"X-Forwarded-Proto from an untrusted peer must be ignored")
+
+	oldChain := conf.Conf.Scheme.TrustedProxies
+	conf.Conf.Scheme.TrustedProxies = []string{"127.0.0.1"}
+	defer func() { conf.Conf.Scheme.TrustedProxies = oldChain }()
 	reqTLS := httptest.NewRequest("GET", "/ping", nil)
 	reqTLS.Header.Set("X-Forwarded-Proto", "https")
+	reqTLS.RemoteAddr = "127.0.0.1:1234"
 	wTLS := httptest.NewRecorder()
 	r.ServeHTTP(wTLS, reqTLS)
 	assert.NotEmpty(t, wTLS.Header().Get("Strict-Transport-Security"),
-		"HSTS must be emitted when the request arrived over HTTPS")
+		"HSTS must be emitted when a configured trusted proxy reports HTTPS")
 }
 
 // TestShareTokenSurvivesAccessRevisionOnly guards against an accidental change
