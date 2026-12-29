@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"os"
 	stdpath "path"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -15,7 +16,6 @@ import (
 	"github.com/alist-org/alist/v3/internal/conf"
 	"github.com/alist-org/alist/v3/internal/fs"
 	"github.com/alist-org/alist/v3/internal/model"
-	"github.com/alist-org/alist/v3/internal/setting"
 	"github.com/alist-org/alist/v3/internal/stream"
 	"github.com/alist-org/alist/v3/pkg/utils"
 	"github.com/alist-org/alist/v3/server/common"
@@ -52,22 +52,83 @@ func handleFsUpload(ctx context.Context, user *model.User, req mcp.CallToolReque
 	}
 
 	if strings.Contains(conf.Conf.SiteURL, "://") {
-		return uploadViaHTTP(reqPath, localPath)
+		return uploadViaHTTP(ctx, reqPath, localPath)
 	}
 	return uploadDirectly(ctx, user, reqPath, localPath)
 }
 
-func uploadDirectly(ctx context.Context, user *model.User, reqPath, localPath string) (*mcp.CallToolResult, error) {
-	file, err := os.Open(localPath)
-	if err != nil {
-		return toolErrorf("failed to open local file: %s", err.Error())
+// openLocalUploadFile opens local_path confined to the configured
+// mcp.upload_root. Absolute paths must resolve inside that root; relative paths
+// are resolved against it. Every path component is checked to reject symlinks,
+// and only regular files are accepted. When no root is configured local-path
+// uploads are refused.
+func openLocalUploadFile(localPath string) (*os.File, os.FileInfo, error) {
+	rootDir := strings.TrimSpace(conf.Conf.MCP.UploadRoot)
+	if rootDir == "" {
+		return nil, nil, fmt.Errorf("local_path uploads are disabled: configure mcp.upload_root")
 	}
-	defer file.Close()
+	rootAbs, err := filepath.Abs(rootDir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("invalid mcp upload root: %w", err)
+	}
+	target := localPath
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(rootAbs, target)
+	}
+	target = filepath.Clean(target)
+	rel, err := filepath.Rel(rootAbs, target)
+	if err != nil || rel == "." || rel == ".." ||
+		strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return nil, nil, fmt.Errorf("local_path must be inside the configured mcp upload root")
+	}
 
+	root, err := os.OpenRoot(rootAbs)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to open mcp upload root: %w", err)
+	}
+	defer root.Close()
+
+	cur := ""
+	for _, part := range strings.Split(rel, string(filepath.Separator)) {
+		if part == "" || part == "." {
+			continue
+		}
+		if cur == "" {
+			cur = part
+		} else {
+			cur = filepath.Join(cur, part)
+		}
+		fi, err := root.Lstat(cur)
+		if err != nil {
+			return nil, nil, fmt.Errorf("failed to access local file: %w", err)
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return nil, nil, fmt.Errorf("local_path must not contain symbolic links")
+		}
+	}
+
+	file, err := root.Open(rel)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to open local file: %w", err)
+	}
 	info, err := file.Stat()
 	if err != nil {
-		return toolErrorf("failed to stat local file: %s", err.Error())
+		_ = file.Close()
+		return nil, nil, fmt.Errorf("failed to stat local file: %w", err)
 	}
+	if !info.Mode().IsRegular() {
+		_ = file.Close()
+		return nil, nil, fmt.Errorf("local_path must be a regular file")
+	}
+	return file, info, nil
+}
+
+func uploadDirectly(ctx context.Context, user *model.User, reqPath, localPath string) (*mcp.CallToolResult, error) {
+	file, info, err := openLocalUploadFile(localPath)
+	if err != nil {
+		return toolError(err.Error())
+	}
+	defer file.Close()
 
 	dir := stdpath.Dir(reqPath)
 	name := stdpath.Base(reqPath)
@@ -91,17 +152,16 @@ func uploadDirectly(ctx context.Context, user *model.User, reqPath, localPath st
 	return textResult("uploaded successfully")
 }
 
-func uploadViaHTTP(reqPath, localPath string) (*mcp.CallToolResult, error) {
-	file, err := os.Open(localPath)
+func uploadViaHTTP(ctx context.Context, reqPath, localPath string) (*mcp.CallToolResult, error) {
+	token, ok := callerToken(ctx)
+	if !ok {
+		return toolError("HTTP upload requires a caller credential")
+	}
+	file, info, err := openLocalUploadFile(localPath)
 	if err != nil {
-		return toolErrorf("failed to open local file: %s", err.Error())
+		return toolError(err.Error())
 	}
 	defer file.Close()
-
-	info, err := file.Stat()
-	if err != nil {
-		return toolErrorf("failed to stat local file: %s", err.Error())
-	}
 
 	name := stdpath.Base(reqPath)
 	apiURL := fmt.Sprintf("%s/api/fs/put", conf.Conf.SiteURL)
@@ -114,7 +174,9 @@ func uploadViaHTTP(reqPath, localPath string) (*mcp.CallToolResult, error) {
 	httpReq.Header.Set("File-Path", url.PathEscape(reqPath))
 	httpReq.Header.Set("Content-Length", strconv.FormatInt(info.Size(), 10))
 	httpReq.Header.Set("Content-Type", utils.GetMimeType(name))
-	httpReq.Header.Set("Authorization", setting.GetStr(conf.Token))
+	// Forward the caller's own credential. Never use the site admin token:
+	// that would let a non-admin MCP caller act as admin on the remote site.
+	httpReq.Header.Set("Authorization", token)
 	httpReq.ContentLength = info.Size()
 
 	resp, err := http.DefaultClient.Do(httpReq)
