@@ -88,9 +88,17 @@ func InitConfig() {
 	if err != nil {
 		log.Fatalf("create temp dir error: %+v", err)
 	}
-	log.Debugf("config: %+v", conf.Conf)
+	debugLogConfig()
 	base.InitClient()
 	initURL()
+}
+
+// debugLogConfig logs only non-sensitive startup settings. Formatting the full
+// Config with %+v exposed JWT secrets, database passwords/DSNs and API keys.
+func debugLogConfig() {
+	c := conf.Conf
+	log.Debugf("config: data_dir=%s temp_dir=%s db_type=%s log_enabled=%t s3_enabled=%t mcp_enabled=%t",
+		flags.DataDir, c.TempDir, c.Database.Type, c.Log.Enable, c.S3.Enable, c.MCP.Enable)
 }
 
 func confFromEnv() {
