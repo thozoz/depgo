@@ -56,7 +56,12 @@ func TestTask_Cancel(t *testing.T) {
 	}
 	time.Sleep(time.Microsecond * 50)
 	task.Cancel()
-	time.Sleep(time.Millisecond)
+	// Wait for the worker goroutine to observe cancellation and publish the
+	// terminal state; a fixed 1ms sleep is flaky under parallel test load.
+	deadline := time.Now().Add(time.Second)
+	for task.GetState() != CANCELED && time.Now().Before(deadline) {
+		time.Sleep(100 * time.Microsecond)
+	}
 	if task.GetState() != CANCELED {
 		t.Errorf("task status not canceled: %s", task.GetState())
 	}

@@ -157,14 +157,18 @@ func (t *Task[K]) Done() bool {
 }
 
 func (t *Task[K]) Cancel() {
-	if t.isState(SUCCEEDED, CANCELED) {
+	// A finished task must keep its terminal state; setting CANCELING after
+	// cancel() could otherwise overwrite CANCELED when the worker observes the
+	// cancellation first, leaving the task permanently "canceling".
+	if t.isState(SUCCEEDED, CANCELED, ERRORED) {
 		return
 	}
+	// Publish CANCELING before cancelling the context so the worker's terminal
+	// CANCELED transition always comes last.
+	t.setState(CANCELING)
 	if t.cancel != nil {
 		t.cancel()
 	}
-	// maybe can't cancel
-	t.setState(CANCELING)
 }
 
 func WithCancelCtx[K comparable](task *Task[K]) *Task[K] {
