@@ -16,10 +16,13 @@ func GetApiUrl(r *http.Request) string {
 	}
 	if r != nil {
 		protocol := "http"
-		if r.TLS != nil || r.Header.Get("X-Forwarded-Proto") == "https" {
+		if r.TLS != nil || (conf.IsTrustedProxy(r.RemoteAddr) && r.Header.Get("X-Forwarded-Proto") == "https") {
 			protocol = "https"
 		}
-		host := r.Header.Get("X-Forwarded-Host")
+		host := ""
+		if conf.IsTrustedProxy(r.RemoteAddr) {
+			host = r.Header.Get("X-Forwarded-Host")
+		}
 		if host == "" {
 			host = r.Host
 		}

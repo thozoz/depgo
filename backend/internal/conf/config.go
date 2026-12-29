@@ -46,6 +46,10 @@ type Scheme struct {
 	// IdleTimeoutSeconds bounds how long an idle keep-alive connection is kept
 	// open between requests, so finished clients cannot pin resources either.
 	IdleTimeoutSeconds int `json:"idle_timeout_seconds" env:"IDLE_TIMEOUT_SECONDS"`
+	// TrustedProxies lists IP addresses/CIDRs whose X-Forwarded-* headers are
+	// trusted. Empty means no proxy is trusted: client IPs and scheme/host are
+	// taken from the connection, so a client cannot spoof them per request.
+	TrustedProxies []string `json:"trusted_proxies" env:"TRUSTED_PROXIES"`
 }
 
 type LogConfig struct {
@@ -151,6 +155,7 @@ func DefaultConfig() *Config {
 			KeyFile:                  "",
 			ReadHeaderTimeoutSeconds: 20,
 			IdleTimeoutSeconds:       120,
+			TrustedProxies:           []string{},
 		},
 		JwtSecret:      random.String(16),
 		TokenExpiresIn: 48,
