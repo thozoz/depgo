@@ -19,7 +19,7 @@ import {
   SpinnerIcon,
 } from './Icons';
 import { PreviewModal } from './PreviewModal';
-import { describeError, describeShareError } from '../utils/errors';
+import { describeShareError } from '../utils/errors';
 import { useTranslation } from '../utils/i18n';
 
 interface GuestShareViewProps {
@@ -80,6 +80,7 @@ export const GuestShareView: React.FC<GuestShareViewProps> = ({ shareId }) => {
   const loadDirectory = async (path: string, targetPage = 1) => {
     try {
       setLoading(true);
+      setError(null);
       const listResp = await publicShareApi.list(shareId, path, targetPage, perPage);
       setItems(listResp.content || []);
       setTotalItems(listResp.total || 0);
@@ -108,18 +109,18 @@ export const GuestShareView: React.FC<GuestShareViewProps> = ({ shareId }) => {
       setAuthLoading(true);
       setAuthError(null);
       await publicShareApi.auth(shareId, password);
-      setAuthRequired(false);
       const fresh = await publicShareApi.getInfo(shareId);
       setInfo(fresh);
-      if (info?.is_dir) {
+      if (fresh.is_dir) {
         await loadDirectory(currentPath, 1);
       } else {
         const single = await publicShareApi.get(shareId, '');
         setItems([single.item]);
         setTotalItems(1);
       }
+      setAuthRequired(false);
     } catch (err: unknown) {
-      setAuthError(describeError(err, t('error.incorrect_password')));
+      setAuthError(describeShareError(err, t('error.incorrect_password')));
     } finally {
       setAuthLoading(false);
     }
@@ -144,8 +145,8 @@ export const GuestShareView: React.FC<GuestShareViewProps> = ({ shareId }) => {
   };
 
   const handleDownload = (item: PublicShareObjResp) => {
-    if (item.download_url) {
-      window.open(item.download_url, '_blank');
+    if (item.download_url && info?.allow_download) {
+      window.open(item.download_url, '_blank', 'noopener,noreferrer');
     }
   };
 
@@ -235,6 +236,12 @@ export const GuestShareView: React.FC<GuestShareViewProps> = ({ shareId }) => {
 
       {/* Main Container */}
       <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 space-y-4">
+        {error && (
+          <div role="alert" className="px-4 py-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+            {error}
+          </div>
+        )}
+
         {info?.burn_after_read && (
           <div role="note" className="px-4 py-2.5 rounded-xl bg-yellow-50 border border-yellow-200 text-xs text-yellow-800 font-medium">
             {t('share.guest_burn_notice')}
@@ -292,7 +299,10 @@ export const GuestShareView: React.FC<GuestShareViewProps> = ({ shareId }) => {
               </thead>
               <tbody className="divide-y divide-charcoal-100">
                 {items.map((item) => {
-                  const previewEligible = !item.is_dir && getPreviewEligibility(item.name, item.size).canPreview;
+                  const previewEligible =
+                    !item.is_dir &&
+                    !!info?.allow_preview &&
+                    getPreviewEligibility(item.name, item.size).canPreview;
 
                   return (
                     <tr key={item.name} className="hover:bg-warm-50/70 transition-colors group">
@@ -304,7 +314,7 @@ export const GuestShareView: React.FC<GuestShareViewProps> = ({ shareId }) => {
                               handleOpenFolder(item);
                             } else if (previewEligible) {
                               setPreviewItem(item);
-                            } else {
+                            } else if (info?.allow_download && item.download_url) {
                               handleDownload(item);
                             }
                           }}
@@ -390,9 +400,10 @@ export const GuestShareView: React.FC<GuestShareViewProps> = ({ shareId }) => {
           isOpen={true}
           name={previewItem.name}
           size={previewItem.size}
-          publicPreviewUrl={previewItem.preview_url || previewItem.download_url}
+          publicPreviewUrl={previewItem.preview_url}
           onClose={() => setPreviewItem(null)}
           onDownload={() => handleDownload(previewItem)}
+          canDownload={!!info?.allow_download && !!previewItem.download_url}
         />
       )}
     </div>

@@ -91,9 +91,15 @@ function handle401(): void {
   }
 }
 
-async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
-  const token = getStoredToken();
-  const headers = new Headers(options.headers || {});
+interface RequestOptions extends RequestInit {
+  /** Do not attach the admin token and do not run the global 401 logout. */
+  skipAuth?: boolean;
+}
+
+async function request<T>(url: string, options: RequestOptions = {}): Promise<T> {
+  const { skipAuth = false, ...fetchOptions } = options;
+  const token = skipAuth ? null : getStoredToken();
+  const headers = new Headers(fetchOptions.headers || {});
 
   if (token && !headers.has('Authorization')) {
     headers.set('Authorization', token);
@@ -104,11 +110,11 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   }
 
   const response = await fetch(url, {
-    ...options,
+    ...fetchOptions,
     headers,
   });
 
-  if (response.status === 401) {
+  if (!skipAuth && response.status === 401) {
     handle401();
     throw new ApiError(401, 401, t('error.session_expired'));
   }
@@ -122,7 +128,7 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
       if (errorJson && typeof errorJson === 'object') {
         if (errorJson.message) errorMsg = String(errorJson.message);
         if (typeof errorJson.code === 'number') errorCode = errorJson.code;
-        if (errorJson.code === 401) handle401();
+        if (!skipAuth && errorJson.code === 401) handle401();
       }
     } catch {
       // not JSON, keep status text
@@ -138,7 +144,7 @@ async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
   }
 
   if (data.code === 401) {
-    handle401();
+    if (!skipAuth) handle401();
     throw new ApiError(response.status, data.code, data.message || t('error.session_invalid'));
   }
 
@@ -506,6 +512,7 @@ export const publicShareApi = {
       {
         method: 'GET',
         headers,
+        skipAuth: true,
       }
     );
   },
@@ -514,6 +521,7 @@ export const publicShareApi = {
     const data = await request<{ token: string }>('/api/public/share/auth', {
       method: 'POST',
       body: JSON.stringify({ share_id: shareId, password }),
+      skipAuth: true,
     });
     if (data.token) {
       setShareToken(shareId, data.token);
@@ -532,6 +540,7 @@ export const publicShareApi = {
         page,
         per_page: perPage,
       }),
+      skipAuth: true,
     });
   },
 
@@ -544,6 +553,7 @@ export const publicShareApi = {
         path,
         token,
       }),
+      skipAuth: true,
     });
   },
 };

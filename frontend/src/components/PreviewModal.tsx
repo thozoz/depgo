@@ -13,6 +13,8 @@ interface PreviewModalProps {
   publicPreviewUrl?: string;
   onClose: () => void;
   onDownload: () => void;
+  /** When false, hide download affordances (e.g. public share with allow_download=false). */
+  canDownload?: boolean;
 }
 
 export const PreviewModal: React.FC<PreviewModalProps> = ({
@@ -23,6 +25,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({
   publicPreviewUrl,
   onClose,
   onDownload,
+  canDownload = true,
 }) => {
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -155,6 +158,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({
             )}
           </div>
           <div className="flex items-center space-x-2">
+            {canDownload && (
             <button
               type="button"
               onClick={onDownload}
@@ -164,6 +168,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({
               <DownloadIcon className="w-3.5 h-3.5" />
               <span>{t('common.download')}</span>
             </button>
+            )}
             <button
               type="button"
               onClick={onClose}
@@ -187,6 +192,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({
           {error && (
             <div className="max-w-md p-6 bg-white border border-charcoal-200 rounded-xl text-center space-y-3 shadow-sm">
               <p className="text-sm text-charcoal-700">{error}</p>
+              {canDownload && (
               <button
                 type="button"
                 onClick={onDownload}
@@ -195,6 +201,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({
                 <DownloadIcon className="w-4 h-4" />
                 <span>{t('preview.download_file')}</span>
               </button>
+              )}
             </div>
           )}
 
@@ -219,6 +226,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({
                   <p className="text-sm text-charcoal-600 mb-3">
                     {t('preview.pdf_unsupported')}
                   </p>
+                  {canDownload && (
                   <button
                     type="button"
                     onClick={onDownload}
@@ -227,6 +235,7 @@ export const PreviewModal: React.FC<PreviewModalProps> = ({
                     <DownloadIcon className="w-3.5 h-3.5" />
                     <span>{t('preview.download_pdf')}</span>
                   </button>
+                  )}
                 </div>
               </object>
             </div>
